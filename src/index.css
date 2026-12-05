@@ -1,0 +1,37 @@
+@import url('https://fonts.googleapis.com/css2?family=Cinzel:wght@600;800&family=Courier+Prime:ital,wght@0,400;0,700;1,400&family=Playfair+Display:ital,wght@0,600;0,800;1,600&family=Special+Elite&display=swap');
+@import "tailwindcss";
+
+.font-serif-vintage { font-family: 'Playfair Display', Georgia, serif; }
+.font-cinzel { font-family: 'Cinzel', Georgia, serif; }
+.font-mono-typewriter { font-family: 'Courier Prime', ui-monospace, monospace; }
+.font-stamped-chapter { font-family: 'Special Elite', 'Courier Prime', monospace; }
+
+.torn-edge {
+  clip-path: polygon(
+    0% 4%, 3% 0%, 7% 5%, 12% 1%, 18% 4%, 24% 0%, 31% 3%, 38% 1%, 45% 4%, 52% 0%, 60% 3%, 67% 1%, 74% 4%, 82% 0%, 89% 3%, 95% 1%, 100% 4%,
+    99% 96%, 94% 100%, 88% 95%, 81% 99%, 75% 96%, 68% 100%, 61% 96%, 53% 99%, 46% 95%, 39% 100%, 32% 96%, 25% 99%, 17% 95%, 10% 100%, 4% 96%, 0% 99%
+  );
+}
+
+.bg-grid-paper {
+  background-color: #161412;
+  background-image:
+    linear-gradient(to right, rgba(214, 211, 209, 0.08) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(214, 211, 209, 0.08) 1px, transparent 1px),
+    linear-gradient(to right, rgba(214, 211, 209, 0.16) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(214, 211, 209, 0.16) 1px, transparent 1px);
+  background-size: 20px 20px, 20px 20px, 100px 100px, 100px 100px;
+}
+
+@keyframes grainDance {
+  0%, 100% { transform: translate(0, 0); }
+  20% { transform: translate(-2%, 2%); }
+  40% { transform: translate(2%, -2%); }
+  60% { transform: translate(-1%, -1%); }
+  80% { transform: translate(1%, 2%); }
+}
+.film-grain {
+  background-image: radial-gradient(rgba(255,255,255,0.12) 1px, transparent 0);
+  background-size: 3px 3px;
+  animation: grainDance 0.25s steps(2) infinite;
+}
