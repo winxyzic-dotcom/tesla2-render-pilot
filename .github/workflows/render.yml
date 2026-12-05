@@ -1,5 +1,10 @@
-name: render-pilot
+name: render-full
 
+# Full official Remotion render, data-driven by job.json at the repo root.
+# Flow: read job.json -> download asset bundle part(s) -> extract -> npm i
+# -> render the full composition -> loudness-normalize audio to -16 LUFS
+# (video stream copied, +faststart) -> split the finished MP4 into
+# <=95MiB parts -> publish parts + checksums as a GitHub Release.
 on:
   push:
     branches: [main]
@@ -10,7 +15,7 @@ permissions:
 jobs:
   render:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 350
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -20,11 +25,37 @@ jobs:
         with:
           node-version: 20
 
-      - name: Download asset bundle (10 beats - images + audio)
+      - name: Ensure ffmpeg and jq
+        run: |
+          which ffmpeg || (sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg)
+          which jq || (sudo apt-get update -qq && sudo apt-get install -y -qq jq)
+          ffmpeg -version | head -1
+
+      - name: Read job.json
+        id: job
+        run: |
+          echo "JOB_START $(date -u +%FT%TZ)"
+          cat job.json
+          echo "composition=$(jq -r .compositionId job.json)" >> "$GITHUB_OUTPUT"
+          echo "entry=$(jq -r .entryPoint job.json)" >> "$GITHUB_OUTPUT"
+          echo "output=$(jq -r .outputName job.json)" >> "$GITHUB_OUTPUT"
+          echo "bundlefile=$(jq -r .bundleFile job.json)" >> "$GITHUB_OUTPUT"
+          echo "bundlemd5=$(jq -r .bundleMd5 job.json)" >> "$GITHUB_OUTPUT"
+          jq -r '.bundleParts[]' job.json > bundle_urls.txt
+          echo "bundle parts: $(wc -l < bundle_urls.txt)"
+
+      - name: Download and extract asset bundle
         run: |
           echo "ASSETS_START $(date -u +%FT%TZ)"
-          curl -fL --retry 3 --connect-timeout 30 -o assets.tar.gz "https://muse.ai/files/1367513649779206/1582109227284167/hcnmu4a1hyomvtlc28mfp64x/assets.tar.gz"
-          tar -xzf assets.tar.gz
+          i=0
+          while read -r url; do
+            i=$((i+1))
+            curl -fL --retry 3 --connect-timeout 30 -o "bundle.part.$i" "$url"
+          done < bundle_urls.txt
+          cat bundle.part.* > "${{ steps.job.outputs.bundlefile }}"
+          rm -f bundle.part.*
+          echo "${{ steps.job.outputs.bundlemd5 }}  ${{ steps.job.outputs.bundlefile }}" | md5sum -c -
+          tar -xzf "${{ steps.job.outputs.bundlefile }}"
           echo "images: $(ls public/images | wc -l)  audio: $(ls public/audio | wc -l)"
           echo "ASSETS_DONE $(date -u +%FT%TZ)"
 
@@ -37,20 +68,43 @@ jobs:
       - name: Ensure Remotion browser
         run: npx remotion browser ensure
 
-      - name: Render sample
+      - name: Render full composition
         run: |
           echo "RENDER_START $(date -u +%FT%TZ)"
           mkdir -p out
-          npx remotion render src/index.ts DocumentaryComposition out/sample.mp4 --codec=h264 --crf=18 --concurrency=$(nproc)
+          npx remotion render "${{ steps.job.outputs.entry }}" "${{ steps.job.outputs.composition }}" "out/raw.mp4" --codec=h264 --crf=18 --concurrency=$(nproc)
           ls -la out/
           echo "RENDER_DONE $(date -u +%FT%TZ)"
 
-      - name: Commit sample back to repo
+      - name: Loudness-normalize audio (-16 LUFS, video copied, faststart)
         run: |
-          mkdir -p output
-          cp out/sample.mp4 output/sample.mp4
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add output/sample.mp4
-          git commit -m "Rendered pilot sample (first 10 beats)"
-          git push
+          echo "NORM_START $(date -u +%FT%TZ)"
+          OUT="${{ steps.job.outputs.output }}"
+          ffmpeg -y -i out/raw.mp4 -c:v copy -af loudnorm=I=-16:TP=-1.5:LRA=11 -c:a aac -b:a 192k -movflags +faststart "out/$OUT"
+          rm -f out/raw.mp4
+          ffprobe -v error -show_entries format=duration,size -of default=noprint_wrappers=1 "out/$OUT"
+          echo "NORM_DONE $(date -u +%FT%TZ)"
+
+      - name: Split into <=95MiB parts and write checksums
+        id: split
+        run: |
+          OUT="${{ steps.job.outputs.output }}"
+          mkdir -p release
+          md5sum "out/$OUT" > release/checksums.txt
+          echo "size_bytes=$(stat -c%s "out/$OUT")" >> release/checksums.txt
+          split -b 99614720 -d -a 2 "out/$OUT" "release/$OUT.part-"
+          (cd release && md5sum "$OUT".part-* >> checksums.txt)
+          ls -la release/
+          echo "parts=$(ls release/$OUT.part-* | wc -l)" >> "$GITHUB_OUTPUT"
+
+      - name: Publish parts as a GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          OUT="${{ steps.job.outputs.output }}"
+          TAG="tesla2-full-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" \
+            --title "Tesla2 full render (run ${GITHUB_RUN_NUMBER})" \
+            --notes "Official Remotion render of Tesla2 (374 beats). Reassemble: cat $OUT.part-* > $OUT — then verify against checksums.txt (MD5 of the full MP4)." \
+            release/*
+          echo "RELEASE_TAG=$TAG"
