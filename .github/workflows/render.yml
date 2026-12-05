@@ -1,0 +1,56 @@
+name: render-pilot
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: write
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Node 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: 20
+
+      - name: Download asset bundle (10 beats - images + audio)
+        run: |
+          echo "ASSETS_START $(date -u +%FT%TZ)"
+          curl -fL --retry 3 --connect-timeout 30 -o assets.tar.gz "https://muse.ai/files/1367513649779206/1582109227284167/hcnmu4a1hyomvtlc28mfp64x/assets.tar.gz"
+          tar -xzf assets.tar.gz
+          echo "images: $(ls public/images | wc -l)  audio: $(ls public/audio | wc -l)"
+          echo "ASSETS_DONE $(date -u +%FT%TZ)"
+
+      - name: Install dependencies
+        run: |
+          echo "NPM_START $(date -u +%FT%TZ)"
+          npm i --no-audit --no-fund
+          echo "NPM_DONE $(date -u +%FT%TZ)"
+
+      - name: Ensure Remotion browser
+        run: npx remotion browser ensure
+
+      - name: Render sample
+        run: |
+          echo "RENDER_START $(date -u +%FT%TZ)"
+          mkdir -p out
+          npx remotion render src/index.ts DocumentaryComposition out/sample.mp4 --codec=h264 --crf=18 --concurrency=$(nproc)
+          ls -la out/
+          echo "RENDER_DONE $(date -u +%FT%TZ)"
+
+      - name: Commit sample back to repo
+        run: |
+          mkdir -p output
+          cp out/sample.mp4 output/sample.mp4
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add output/sample.mp4
+          git commit -m "Rendered pilot sample (first 10 beats)"
+          git push
